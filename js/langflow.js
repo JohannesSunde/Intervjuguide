@@ -50,6 +50,9 @@ function describeHttpError(status, details) {
   if (status === 404) {
     return 'Not found (HTTP 404). Check the server URL and flow ID.';
   }
+  if (status === 413) {
+    return 'The server rejected a file because it is too large (HTTP 413). Increase Langflow\'s max_file_size_upload setting (environment variable LANGFLOW_MAX_FILE_SIZE_UPLOAD, in MB) and restart Langflow.';
+  }
   const detailText = typeof details === 'string' ? details : JSON.stringify(details);
   return `The server returned HTTP ${status}.${detailText ? `\n${detailText}` : ''}`;
 }
@@ -88,15 +91,29 @@ export async function fetchFlow(baseUrl, apiKey, flowId) {
   return details;
 }
 
-export function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal } = {}) {
+export async function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal } = {}) {
+  const base = normalizeBaseUrl(baseUrl);
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const paths = [];
+  let uploadedBytes = 0;
+  for (const file of files) {
+    const path = await uploadOneFile(base, apiKey, flowId, file, {
+      signal,
+      onProgress: (fraction) => {
+        if (onProgress) {
+          const current = uploadedBytes + fraction * file.size;
+          onProgress(totalBytes > 0 ? current / totalBytes : 0);
+        }
+      },
+    });
+    paths.push(path);
+    uploadedBytes += file.size;
+  }
+  return paths;
+}
+
+function uploadOneFile(base, apiKey, flowId, file, { onProgress, signal } = {}) {
   return new Promise((resolve, reject) => {
-    let base;
-    try {
-      base = normalizeBaseUrl(baseUrl);
-    } catch (error) {
-      reject(error);
-      return;
-    }
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${base}/api/v1/files/upload/${encodeURIComponent(flowId)}`);
     xhr.setRequestHeader('x-api-key', apiKey);
@@ -111,14 +128,11 @@ export function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal
     xhr.addEventListener('load', () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         const body = xhr.response;
-        const items = Array.isArray(body) ? body : [body];
-        const paths = items
-          .map((item) => item && (item.file_path || item.path))
-          .filter((path) => typeof path === 'string' && path.length > 0);
-        if (paths.length === files.length) {
-          resolve(paths);
+        const path = body && (body.file_path || body.path);
+        if (typeof path === 'string' && path.length > 0) {
+          resolve(path);
         } else {
-          reject(new LangflowError('Could not read the uploaded file paths from the server response.', { details: body }));
+          reject(new LangflowError('Could not read the uploaded file path from the server response.', { details: body }));
         }
         return;
       }
@@ -145,9 +159,7 @@ export function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal
     }
 
     const form = new FormData();
-    for (const file of files) {
-      form.append('files', file, file.name);
-    }
+    form.append('file', file, file.name);
     xhr.send(form);
   });
 }
