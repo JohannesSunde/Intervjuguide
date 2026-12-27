@@ -16,7 +16,8 @@ download as Markdown.
   committed to this repository.
 - **Langflow access:** all API calls live in [`js/langflow.js`](js/langflow.js),
   so if your Langflow version expects different endpoints, that one file is the
-  only place to adjust.
+  only place to adjust. The client is verified against the **Langflow 1.14.1**
+  source.
 
 ## Prerequisites (one-time, on the Langflow server)
 
@@ -26,41 +27,78 @@ from an HTTPS page like GitHub Pages.
 
 ### 1. HTTPS via Tailscale Serve
 
-On the machine running Langflow (adjust the target if Langflow binds to the
-Tailscale IP instead of loopback):
+On a normal Linux host running Langflow on port 8862:
 
 ```bash
 sudo tailscale serve --bg :8862
-# or: sudo tailscale serve --bg http://100.80.68.102:8862
 tailscale serve status    # shows the HTTPS URL, https://<machine>.<tailnet>.ts.net
 ```
 
-This gives Langflow a valid Let's Encrypt certificate on its tailnet name.
-Use that `https://…` URL as the **server URL** in the app. To undo:
-`sudo tailscale serve reset`.
+**On umbrelOS 1.x (Tailscale + Langflow as App Store apps):** the Tailscale app
+UI has no terminal, so run the CLI inside the Tailscale container over SSH:
+
+```bash
+ssh umbrel@umbrel.local        # or ssh umbrel@100.80.68.102; password = your Umbrel password
+
+# Find the Tailscale container name:
+docker ps --format '{{.Names}}' | grep -i tailscale
+
+# Confirm which address reaches Langflow from the host:
+curl -s http://localhost:8862/health        # should print "ok"
+
+# Start the HTTPS proxy (replace <container> with the name from above):
+docker exec <container> tailscale serve --bg http://localhost:8862
+docker exec <container> tailscale serve status
+```
+
+If the dashboard already occupies port 443 and serve fails with "address
+already in use", use a custom port instead:
+
+```bash
+docker exec <container> tailscale serve --bg --https=8443 http://localhost:8862
+```
+
+Use the URL from `tailscale serve status` as the **server URL** in the app.
+The setting persists across reboots; to undo: `tailscale serve reset` (in the
+same container). If certificate provisioning complains, enable **HTTPS
+Certificates** in the Tailscale admin console (DNS tab).
 
 ### 2. Allow the app's origin in Langflow CORS
 
-Langflow must allow cross-origin requests from the GitHub Pages site. Set the
-allowed origins to include your Pages URL (and your local dev origin), e.g. via
-the environment:
+The variable is **`LANGFLOW_CORS_ORIGINS`** (comma-separated list of origins,
+no paths or trailing slashes):
 
 ```bash
-CORS_ORIGINS="https://<you>.github.io,http://localhost:8080"
+LANGFLOW_CORS_ORIGINS="https://<you>.github.io"
 ```
 
-or the equivalent `--cors-origin` flag, depending on your Langflow version.
-Restart Langflow afterwards. Without this, the browser will block every API call.
+- **Langflow 1.14.x defaults to `*`,** so the app may work without this step.
+  Setting it explicitly is recommended: the Langflow docs warn that the
+  allow-all default is a security risk in production.
+- **umbrelOS 2.0:** right-click the Langflow app → **Settings → Environment
+  variables** → add the variable → restart the app.
+- **umbrelOS 1.x:** SSH in, then edit the app's compose file and restart:
+
+  ```bash
+  ls ~/umbrel/app-data | grep -i langflow     # note the exact folder name
+  nano ~/umbrel/app-data/langflow/docker-compose.yml
+  # under the Langflow service's "environment:" section, add:
+  #   - LANGFLOW_CORS_ORIGINS=https://<you>.github.io
+  ~/umbrel/scripts/app restart langflow
+  ```
+
+  Caveat: on umbrelOS 1.x, app updates can overwrite manual compose edits, so
+  re-check this after updating the Langflow app.
 
 ### 3. Restrict access with Tailscale ACLs (recommended)
 
 Limit which devices/users can reach the Langflow port in your tailnet's ACL
-policy, so only your own devices can hit the API.
+policy, so only your own devices can hit the API. Keep Langflow authentication
+enabled (API key required) rather than auto-login.
 
 ## Deploy to GitHub Pages
 
-1. Push this repository to GitHub (the app is delivered as a branch + PR; merge
-   to `main`).
+1. Push this repository to GitHub and merge to `main`.
 2. In the repo: **Settings → Pages → Source: "GitHub Actions"**.
 3. The included workflow (`.github/workflows/pages.yml`) deploys on every push
    to `main`. Your app lives at `https://<you>.github.io/<repo>/`.
@@ -82,13 +120,16 @@ policy, so only your own devices can hit the API.
    finish on the server.
 6. Review the result, then **Copy**, **Share** or **Download .md**.
 
-## Langflow API calls used
+## Langflow API calls used (verified against Langflow 1.14.1)
 
 Against flow `75144173-de7e-40dd-8ff9-5188d0e33918`, whose input is the
 **Read File** node (`File-L7Q5d`) rather than a chat input:
 
-1. `POST {base}/api/v1/files/upload/{flow_id}` — multipart form, field name
-   `files`, header `x-api-key`. Returns the server-side file paths.
+1. `POST {base}/api/v1/files/upload/{flow_id}` — **one request per file**,
+   multipart form with the field name **`file`** (singular), header `x-api-key`.
+   The 1.14.1 endpoint rejects other field names and accepts a single file per
+   request. Response: `{"flow_id": "...", "file_path": "..."}` — the app collects
+   the `file_path` values.
 2. `POST {base}/api/v2/workflows` — JSON body:
    ```json
    {
@@ -107,9 +148,11 @@ Against flow `75144173-de7e-40dd-8ff9-5188d0e33918`, whose input is the
    to the `outputs` map. A run with `status: "failed"` (still HTTP 200) shows
    the `errors` array in the app.
 
-**Verify with one short recording first.** If your Langflow version uses
-different upload/run endpoints or tweak keys, adjust `js/langflow.js`
-(`uploadFiles`, `runWorkflow`, `FILE_NODE_ID`).
+**Verify with one short recording first.** If your Langflow version differs,
+adjust `js/langflow.js` (`uploadFiles`, `runWorkflow`, `FILE_NODE_ID`).
+
+**If an upload fails with HTTP 413,** the recording exceeds Langflow's upload
+size limit: raise `LANGFLOW_MAX_FILE_SIZE_UPLOAD` (MB) and restart Langflow.
 
 ## Security notes
 

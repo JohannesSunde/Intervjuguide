@@ -1,4 +1,4 @@
-const CACHE = 'interview-studio-v1';
+const CACHE = 'interview-studio-v2';
 
 const SHELL = [
   './',
