@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Interview Studio</title>
+  <meta name="description" content="Upload interview recordings and documents and get a finished write-up from your Langflow workflow.">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Interviews">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <button id="btn-back" class="icon-button" type="button" aria-label="Back" hidden>&#8592;</button>
+    <h1 class="app-title">Interview Studio</h1>
+    <button id="btn-settings" class="icon-button" type="button" aria-label="Settings">&#9881;</button>
+  </header>
+
+  <main class="app-main">
+    <section id="view-upload" class="view">
+      <label id="drop-zone" class="drop-zone" for="file-input">
+        <input id="file-input" type="file" multiple hidden>
+        <span class="drop-zone-title">Add interviews &amp; documents</span>
+        <span class="drop-zone-hint">Tap to choose files &mdash; audio recordings, PDFs, notes, anything the flow supports. Add as many as you like.</span>
+      </label>
+      <ul id="file-list" class="file-list"></ul>
+      <p id="file-summary" class="file-summary" hidden></p>
+
+      <div class="card options-card">
+        <label class="checkbox-row">
+          <input id="opt-transcribe" type="checkbox">
+          <span>Transcribe audio files</span>
+        </label>
+        <label class="field-row">
+          <span class="field-label">Transcription language <span class="field-optional">(optional)</span></span>
+          <input id="opt-language" type="text" placeholder="Auto-detect, or e.g. no / en" autocomplete="off">
+        </label>
+      </div>
+
+      <p id="upload-hint" class="hint" hidden>Server not configured. <button id="hint-open-settings" class="link-button" type="button">Open settings</button></p>
+      <button id="btn-start" class="button primary block" type="button" disabled>Start workflow</button>
+    </section>
+
+    <section id="view-settings" class="view" hidden>
+      <form id="settings-form" class="card" novalidate>
+        <label class="field-row">
+          <span class="field-label">Langflow server URL</span>
+          <input id="set-base-url" type="url" placeholder="https://box.tailnet.ts.net" autocomplete="off" required>
+          <span class="field-help">The HTTPS address of your Langflow server on Tailscale.</span>
+        </label>
+        <label class="field-row">
+          <span class="field-label">Flow ID</span>
+          <input id="set-flow-id" type="text" autocomplete="off" required>
+        </label>
+        <label class="field-row">
+          <span class="field-label">API key</span>
+          <input id="set-api-key" type="password" autocomplete="off" required>
+          <span class="field-help">Stored only in this browser's local storage on this device. Never committed anywhere.</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="set-transcribe" type="checkbox">
+          <span>Transcribe audio by default</span>
+        </label>
+        <label class="field-row">
+          <span class="field-label">Default transcription language <span class="field-optional">(optional)</span></span>
+          <input id="set-language" type="text" autocomplete="off" placeholder="Auto-detect">
+        </label>
+        <div class="button-row">
+          <button id="btn-test" class="button secondary" type="button">Test connection</button>
+          <button id="btn-save" class="button primary" type="submit">Save</button>
+        </div>
+        <p id="test-status" class="test-status" hidden></p>
+      </form>
+    </section>
+
+    <section id="view-run" class="view" hidden>
+      <div class="card run-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="run-status" class="run-status">Working&hellip;</p>
+        <p id="run-detail" class="run-detail"></p>
+        <div id="progress-bar" class="progress-bar" hidden><div id="progress-fill" class="progress-fill"></div></div>
+        <p class="run-timer">Elapsed <span id="run-timer">0:00</span></p>
+      </div>
+      <p class="hint">Keep this page open until the result appears &mdash; long transcription runs can take many minutes. Cancelling stops waiting for the result; the workflow may still finish on the server.</p>
+      <button id="btn-cancel" class="button danger block" type="button">Cancel</button>
+    </section>
+
+    <section id="view-result" class="view" hidden>
+      <div id="result-banner" class="result-banner">
+        <h2 id="result-title"></h2>
+      </div>
+      <details id="result-raw-wrap" class="result-raw" hidden>
+        <summary>Technical details</summary>
+        <pre id="result-raw"></pre>
+      </details>
+      <article id="result-content" class="markdown-body card"></article>
+      <div class="button-row result-actions">
+        <button id="btn-copy" class="button secondary" type="button">Copy</button>
+        <button id="btn-share" class="button secondary" type="button" hidden>Share</button>
+        <button id="btn-download" class="button secondary" type="button">Download .md</button>
+      </div>
+      <button id="btn-new-run" class="button primary block" type="button">New run</button>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

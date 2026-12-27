@@ -1,0 +1,230 @@
+export const FILE_NODE_ID = 'File-L7Q5d';
+
+export class LangflowError extends Error {
+  constructor(message, { status = null, details = null } = {}) {
+    super(message);
+    this.name = 'LangflowError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export function normalizeBaseUrl(baseUrl) {
+  const trimmed = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new LangflowError('The server URL is not a valid URL.');
+  }
+  const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol === 'http:' && !isLocal) {
+    throw new LangflowError('The server URL must use HTTPS. Plain HTTP is blocked by browsers on HTTPS pages and is only allowed here for localhost development.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new LangflowError('The server URL must start with https://.');
+  }
+  return trimmed;
+}
+
+function networkHint() {
+  return 'Check that Tailscale is connected on this device, that the server URL is correct, and that the Langflow CORS settings allow this site.';
+}
+
+async function responseDetails(response) {
+  try {
+    return await response.json();
+  } catch {
+    try {
+      return await response.text();
+    } catch {
+      return null;
+    }
+  }
+}
+
+function describeHttpError(status, details) {
+  if (status === 401 || status === 403) {
+    return `The server rejected the API key (HTTP ${status}). Check the key in Settings.`;
+  }
+  if (status === 404) {
+    return 'Not found (HTTP 404). Check the server URL and flow ID.';
+  }
+  const detailText = typeof details === 'string' ? details : JSON.stringify(details);
+  return `The server returned HTTP ${status}.${detailText ? `\n${detailText}` : ''}`;
+}
+
+export async function checkHealth(baseUrl) {
+  const base = normalizeBaseUrl(baseUrl);
+  let response;
+  try {
+    response = await fetch(`${base}/health`);
+  } catch {
+    throw new LangflowError(`Could not reach ${base}. ${networkHint()}`);
+  }
+  if (!response.ok) {
+    throw new LangflowError(`The server answered HTTP ${response.status} on /health.`);
+  }
+  return response.text();
+}
+
+export async function fetchFlow(baseUrl, apiKey, flowId) {
+  const base = normalizeBaseUrl(baseUrl);
+  let response;
+  try {
+    response = await fetch(`${base}/api/v1/flows/${encodeURIComponent(flowId)}`, {
+      headers: { 'x-api-key': apiKey },
+    });
+  } catch {
+    throw new LangflowError(`Could not reach ${base}. ${networkHint()}`);
+  }
+  const details = await responseDetails(response);
+  if (!response.ok) {
+    throw new LangflowError(describeHttpError(response.status, details), {
+      status: response.status,
+      details,
+    });
+  }
+  return details;
+}
+
+export function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    let base;
+    try {
+      base = normalizeBaseUrl(baseUrl);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${base}/api/v1/files/upload/${encodeURIComponent(flowId)}`);
+    xhr.setRequestHeader('x-api-key', apiKey);
+    xhr.responseType = 'json';
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(event.loaded / event.total);
+      }
+    });
+
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const body = xhr.response;
+        const items = Array.isArray(body) ? body : [body];
+        const paths = items
+          .map((item) => item && (item.file_path || item.path))
+          .filter((path) => typeof path === 'string' && path.length > 0);
+        if (paths.length === files.length) {
+          resolve(paths);
+        } else {
+          reject(new LangflowError('Could not read the uploaded file paths from the server response.', { details: body }));
+        }
+        return;
+      }
+      reject(new LangflowError(describeHttpError(xhr.status, xhr.response), {
+        status: xhr.status,
+        details: xhr.response,
+      }));
+    });
+
+    xhr.addEventListener('error', () => {
+      reject(new LangflowError(`Network error during file upload. ${networkHint()}`));
+    });
+
+    xhr.addEventListener('abort', () => {
+      reject(new DOMException('The run was cancelled.', 'AbortError'));
+    });
+
+    if (signal) {
+      if (signal.aborted) {
+        xhr.abort();
+        return;
+      }
+      signal.addEventListener('abort', () => xhr.abort(), { once: true });
+    }
+
+    const form = new FormData();
+    for (const file of files) {
+      form.append('files', file, file.name);
+    }
+    xhr.send(form);
+  });
+}
+
+export async function runWorkflow(baseUrl, apiKey, { flowId, filePaths, transcribeAudio, language }, { signal } = {}) {
+  const base = normalizeBaseUrl(baseUrl);
+  const fileTweaks = {
+    path: filePaths,
+    transcribe_audio: Boolean(transcribeAudio),
+  };
+  if (language) {
+    fileTweaks.transcription_language = language;
+  }
+  let response;
+  try {
+    response = await fetch(`${base}/api/v2/workflows`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        flow_id: flowId,
+        input_value: '',
+        tweaks: { [FILE_NODE_ID]: fileTweaks },
+      }),
+      signal,
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw error;
+    }
+    throw new LangflowError(`Could not reach ${base} while running the workflow. ${networkHint()}`);
+  }
+  const body = await responseDetails(response);
+  if (!response.ok) {
+    throw new LangflowError(describeHttpError(response.status, body), {
+      status: response.status,
+      details: body,
+    });
+  }
+  return body;
+}
+
+export function extractResult(body) {
+  if (!body || typeof body !== 'object') {
+    return { ok: false, message: 'The server returned an empty or invalid response.', raw: body };
+  }
+  if (body.status === 'failed') {
+    const errors = body.errors ?? body.output?.errors ?? null;
+    const message = Array.isArray(errors)
+      ? errors.map((error) => (typeof error === 'string' ? error : JSON.stringify(error))).join('\n')
+      : (typeof errors === 'string' ? errors : '');
+    return {
+      ok: false,
+      message: message || 'The workflow reported a failure. See technical details below.',
+      raw: body,
+    };
+  }
+  const text = body.output?.text;
+  if (typeof text === 'string' && text.trim().length > 0) {
+    return { ok: true, text, raw: body };
+  }
+  const parts = [];
+  for (const value of Object.values(body.outputs ?? {})) {
+    const content = value?.content ?? value?.message?.text ?? value?.text;
+    if (typeof content === 'string' && content.trim().length > 0) {
+      parts.push(content);
+    }
+  }
+  if (parts.length > 0) {
+    return { ok: true, text: parts.join('\n\n'), raw: body };
+  }
+  const reason = body.output?.reason ?? 'unknown';
+  return {
+    ok: false,
+    message: `The workflow finished without a text answer (reason: ${reason}). See technical details below.`,
+    raw: body,
+  };
+}
