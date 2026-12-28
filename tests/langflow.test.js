@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { File } from 'node:buffer';
 import {
   LangflowError,
   extractResult,
   normalizeBaseUrl,
+  runWorkflow,
+  uploadFiles,
 } from '../js/langflow.js';
 
 test('normalizeBaseUrl strips trailing slashes', () => {
@@ -70,4 +73,119 @@ test('extractResult handles empty or invalid bodies', () => {
   assert.equal(extractResult(null).ok, false);
   assert.equal(extractResult('text').ok, false);
   assert.equal(extractResult(undefined).ok, false);
+});
+
+test('extractResult supports array-shaped nested Langflow outputs', () => {
+  const result = extractResult({
+    status: 'completed',
+    outputs: [
+      { outputs: [{ results: { message: { text: 'Array-shaped result' } } }] },
+    ],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.text, 'Array-shaped result');
+});
+
+test('runWorkflow uses the configured Read File node ID', async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(JSON.stringify({ status: 'completed', output: { text: 'Done' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    await runWorkflow('https://box.tailnet.ts.net', 'secret', {
+      flowId: 'flow-id',
+      fileNodeId: 'File-Custom',
+      filePaths: ['/upload/one'],
+      transcribeAudio: true,
+      language: 'no',
+    });
+    const body = JSON.parse(request.options.body);
+    assert.deepEqual(Object.keys(body.tweaks), ['File-Custom']);
+    assert.deepEqual(body.tweaks['File-Custom'].path, ['/upload/one']);
+    assert.equal(body.tweaks['File-Custom'].transcription_language, 'no');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('uploadFiles lazily loads and uploads every source on every run', async () => {
+  const originalXHR = globalThis.XMLHttpRequest;
+  const originalFormData = globalThis.FormData;
+  const instances = [];
+  const loaded = [];
+
+  globalThis.XMLHttpRequest = class {
+    constructor() {
+      this.upload = { addEventListener() {} };
+      this.listeners = {};
+      instances.push(this);
+    }
+    open() {}
+    setRequestHeader() {}
+    addEventListener(name, callback) {
+      this.listeners[name] = callback;
+    }
+    send() {
+      const index = instances.length;
+      queueMicrotask(() => {
+        this.status = 200;
+        this.response = { file_path: `/upload/${index}` };
+        this.listeners.load();
+      });
+    }
+  };
+  globalThis.FormData = class {
+    append() {}
+  };
+
+  try {
+    const sources = [{ name: 'one.txt', size: 3 }, { name: 'two.txt', size: 3 }];
+    const paths = await uploadFiles('https://box.tailnet.ts.net', 'secret', 'flow-id', sources, {
+      loadFile: async (source) => {
+        loaded.push(source.name);
+        return new File([source.name], source.name, { type: 'text/plain' });
+      },
+    });
+    assert.deepEqual(loaded, ['one.txt', 'two.txt']);
+    assert.deepEqual(paths, ['/upload/1', '/upload/2']);
+    assert.equal(instances.length, 2);
+  } finally {
+    if (originalXHR === undefined) {
+      delete globalThis.XMLHttpRequest;
+    } else {
+      globalThis.XMLHttpRequest = originalXHR;
+    }
+    if (originalFormData === undefined) {
+      delete globalThis.FormData;
+    } else {
+      globalThis.FormData = originalFormData;
+    }
+  }
+});
+
+test('uploadFiles rejects promptly when cancellation happens during a lazy blob load', async () => {
+  const controller = new AbortController();
+  const sources = [{ name: 'one.txt', size: 3 }];
+  const pending = uploadFiles('https://box.tailnet.ts.net', 'secret', 'flow-id', sources, {
+    signal: controller.signal,
+    loadFile: async (source) => {
+      controller.abort();
+      return new File([source.name], source.name, { type: 'text/plain' });
+    },
+  });
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test('uploadFiles rejects an already-aborted signal before creating an upload', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const pending = uploadFiles('https://box.tailnet.ts.net', 'secret', 'flow-id', [{ name: 'one.txt', size: 3 }], {
+    signal: controller.signal,
+  });
+  await assert.rejects(pending, { name: 'AbortError' });
 });

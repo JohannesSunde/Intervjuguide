@@ -1,11 +1,11 @@
 {
-  "name": "interview-studio",
-  "version": "0.1.0",
+  "name": "intervjuguide",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Static PWA that uploads interview recordings and documents to a Langflow workflow and returns the finished write-up.",
+  "description": "Installable PWA for persistent interview projects, Langflow workflows, and timestamped Markdown outputs.",
   "scripts": {
     "test": "node --test",
-    "serve": "python3 -m http.server 8080"
+    "serve": "node scripts/serve.mjs"
   }
 }

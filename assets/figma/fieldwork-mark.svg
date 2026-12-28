@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Fieldwork mark" clip-path="url(#clip0_0_8)">
+<path id="Vector" d="M27 0H3C1.34315 0 0 1.34315 0 3V27C0 28.6569 1.34315 30 3 30H27C28.6569 30 30 28.6569 30 27V3C30 1.34315 28.6569 0 27 0Z" fill="#171715"/>
+<g id="Vector_2">
+<path d="M8 9H22ZM8 15H18ZM8 21H14Z" fill="black"/>
+<path d="M8 9H22M8 15H18M8 21H14" stroke-width="1.6" stroke="#F8F7F2"/>
+</g>
+<path id="Vector_3" d="M23 19H20V22H23V19Z" fill="#FF653E"/>
+</g>
+<defs>
+<clipPath id="clip0_0_8">
+<rect width="30" height="30" fill="white"/>
+</clipPath>
+</defs>
+</svg>

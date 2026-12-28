@@ -1,4 +1,4 @@
-const CACHE = 'interview-studio-v2';
+const CACHE = 'intervjuguide-v2';
 
 const SHELL = [
   './',
@@ -6,6 +6,7 @@ const SHELL = [
   './css/styles.css',
   './js/app.js',
   './js/storage.js',
+  './js/model.js',
   './js/langflow.js',
   './js/markdown.js',
   './manifest.webmanifest',
@@ -13,6 +14,19 @@ const SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './assets/figma/fieldwork-mark.svg',
+  './assets/figma/chevron.svg',
+  './assets/figma/trash.svg',
+  './assets/figma/plus.svg',
+  './assets/figma/file-workspace.svg',
+  './assets/figma/upload.svg',
+  './assets/figma/rerun.svg',
+  './assets/figma/file-preview.svg',
+  './assets/figma/download.svg',
+  './assets/figma/plus-new-project.svg',
+  './assets/figma/file-delete.svg',
+  './assets/figma/alert.svg',
+  './assets/figma/trash-delete.svg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -29,28 +43,44 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function networkFirst(request, cacheKey) {
+  const cache = await caches.open(CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) {
+      try {
+        await cache.put(cacheKey, response.clone());
+      } catch {
+        // A cache quota error must not replace a fresh network response.
+      }
+    }
+    return response;
+  } catch (error) {
+    const cached = await cache.match(cacheKey) ?? await caches.match(request);
+    if (cached) {
+      return cached;
+    }
+    throw error;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      networkFirst(event.request, './index.html').catch(async () => {
+        const cached = await caches.match('./');
+        return cached ?? Response.error();
+      }),
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(event.request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      }).catch(() => {
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-        return Response.error();
-      });
-    }),
+    networkFirst(event.request, event.request).catch(() => Response.error()),
   );
 });

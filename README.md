@@ -1,136 +1,131 @@
-# Interview Studio
+# Intervjuguide
 
-A static, installable web app (PWA) for your phone: upload any number of interview
-recordings plus optional documents, run them through your **Langflow** workflow
-("Intervjuguide"), and get back a finished text you can review, copy, share or
-download as Markdown.
+A static, installable web app (PWA) for your phone. Create projects, keep their
+source recordings and documents on the device, run them through your **Langflow**
+workflow, and retain every Markdown output with a timestamp.
 
 ## Architecture
 
-- **Hosting:** GitHub Pages (static files only, no build step, no dependencies).
-- **Data path:** the browser on your phone talks **directly to your Langflow
-  server** over Tailscale. Interview audio and documents never touch any third
-  party — they travel point-to-point inside your WireGuard tunnel.
-- **Credentials:** server URL, flow ID and API key are entered once in the app's
-  Settings and stored in the phone browser's `localStorage`. Nothing secret is
-  committed to this repository.
-- **Langflow access:** all API calls live in [`js/langflow.js`](js/langflow.js),
-  so if your Langflow version expects different endpoints, that one file is the
-  only place to adjust. The client is verified against the **Langflow 1.14.1**
-  source.
+- **Hosting:** GitHub Pages, static files only, no runtime dependencies or build step.
+- **Design:** five mobile views rebuilt from the Figma file: Projects, Project
+  workspace, Markdown preview, New project, and Delete project. A header gear
+  opens the Langflow and storage settings.
+- **Data path:** the browser talks **directly to your Langflow server** over
+  Tailscale. Source audio and documents do not pass through a third-party server.
+- **Credentials:** server URL, flow ID, Read File node ID, API key, and
+  transcription defaults are stored in the browser's `localStorage`. Nothing
+  secret is committed to this repository.
+- **Projects and outputs:** IndexedDB database `intervjuguide` stores project
+  metadata, source metadata, source blobs, output metadata, and Markdown text.
+  Metadata and large content are separate so project lists do not load every
+  audio file or output into memory.
+- **Lazy uploads:** a run reads one saved source blob at a time and uploads every
+  source again, including on **Rerun workflow**. It does not reuse the previous
+  run's server paths.
+- **Output history:** every successful result is saved automatically before the
+  preview opens. The first output is `<project>.md`; later outputs are
+  `<project>-v1.md`, `<project>-v2.md`, and so on. Each record has an ISO
+  timestamp displayed in the output list and preview.
+- **Share and Save:** **Share** invokes `navigator.share`, including the Markdown
+  file when the browser supports file sharing (text fallback otherwise).
+  **Save Markdown** downloads a separate `.md` copy whose filename includes the
+  output timestamp, normally to Android Downloads.
+- **Langflow access:** API calls live in [`js/langflow.js`](js/langflow.js). The
+  client targets **Langflow 1.14.1** and supports the documented response shapes.
 
 ## Prerequisites (one-time, on the Langflow server)
 
 Your phone and the Langflow server must both be on your Tailscale tailnet, and
-Langflow must be reachable over **HTTPS** — browsers block plain-HTTP API calls
-from an HTTPS page like GitHub Pages.
+Langflow must be reachable over **HTTPS**. Browsers block plain-HTTP API calls
+from an HTTPS page such as GitHub Pages.
 
-### 1. HTTPS via Tailscale Serve
+### HTTPS via Tailscale Serve
 
 On a normal Linux host running Langflow on port 8862:
 
 ```bash
 sudo tailscale serve --bg :8862
-tailscale serve status    # shows the HTTPS URL, https://<machine>.<tailnet>.ts.net
+tailscale serve status    # shows the HTTPS URL
 ```
 
-**On umbrelOS 1.x (Tailscale + Langflow as App Store apps):** the Tailscale app
-UI has no terminal, so run the CLI inside the Tailscale container over SSH:
-
-```bash
-ssh umbrel@umbrel.local        # or ssh umbrel@100.80.68.102; password = your Umbrel password
-
-# Find the Tailscale container name:
-docker ps --format '{{.Names}}' | grep -i tailscale
-
-# Confirm which address reaches Langflow from the host:
-curl -s http://localhost:8862/health        # should print "ok"
-
-# Start the HTTPS proxy (replace <container> with the name from above):
-docker exec <container> tailscale serve --bg http://localhost:8862
-docker exec <container> tailscale serve status
-```
-
-If the dashboard already occupies port 443 and serve fails with "address
-already in use", use a custom port instead:
+On umbrelOS, run the Tailscale CLI inside its container over SSH, then use the
+HTTPS URL from `tailscale serve status` as the app's server URL. If port 443 is
+already occupied, use a custom port, for example:
 
 ```bash
 docker exec <container> tailscale serve --bg --https=8443 http://localhost:8862
 ```
 
-Use the URL from `tailscale serve status` as the **server URL** in the app.
-The setting persists across reboots; to undo: `tailscale serve reset` (in the
-same container). If certificate provisioning complains, enable **HTTPS
-Certificates** in the Tailscale admin console (DNS tab).
+### Allow the app's origin in Langflow CORS
 
-### 2. Allow the app's origin in Langflow CORS
-
-The variable is **`LANGFLOW_CORS_ORIGINS`** (comma-separated list of origins,
-no paths or trailing slashes):
+Set **`LANGFLOW_CORS_ORIGINS`** to a comma-separated list of origins, without
+paths or trailing slashes:
 
 ```bash
 LANGFLOW_CORS_ORIGINS="https://<you>.github.io"
 ```
 
-- **Langflow 1.14.x defaults to `*`,** so the app may work without this step.
-  Setting it explicitly is recommended: the Langflow docs warn that the
-  allow-all default is a security risk in production.
-- **umbrelOS 2.0:** right-click the Langflow app → **Settings → Environment
-  variables** → add the variable → restart the app.
-- **umbrelOS 1.x:** SSH in, then edit the app's compose file and restart:
+Restart Langflow after changing it. Langflow 1.14.x may default to `*`, but an
+explicit origin is safer for a server that processes private recordings.
 
-  ```bash
-  ls ~/umbrel/app-data | grep -i langflow     # note the exact folder name
-  nano ~/umbrel/app-data/langflow/docker-compose.yml
-  # under the Langflow service's "environment:" section, add:
-  #   - LANGFLOW_CORS_ORIGINS=https://<you>.github.io
-  ~/umbrel/scripts/app restart langflow
-  ```
+### Restrict access with Tailscale ACLs (recommended)
 
-  Caveat: on umbrelOS 1.x, app updates can overwrite manual compose edits, so
-  re-check this after updating the Langflow app.
-
-### 3. Restrict access with Tailscale ACLs (recommended)
-
-Limit which devices/users can reach the Langflow port in your tailnet's ACL
-policy, so only your own devices can hit the API. Keep Langflow authentication
-enabled (API key required) rather than auto-login.
+Limit which devices/users can reach the Langflow port, and keep Langflow
+authentication enabled. Use a dedicated API key for this app so it can be rotated
+or revoked independently.
 
 ## Deploy to GitHub Pages
 
-1. Push this repository to GitHub and merge to `main`.
-2. In the repo: **Settings → Pages → Source: "GitHub Actions"**.
-3. The included workflow (`.github/workflows/pages.yml`) deploys on every push
-   to `main`. Your app lives at `https://<you>.github.io/<repo>/`.
+1. Push and merge to `main`.
+2. In the repository, choose **Settings → Pages → Source: GitHub Actions**.
+3. `.github/workflows/pages.yml` runs `npm test`, stages the app including
+   `assets/`, and deploys to Pages.
 
-## Using the app on your phone
+The app lives at `https://<you>.github.io/<repo>/`.
 
-1. Install Tailscale on the phone, log in, and connect.
-2. Open the Pages URL in the browser. Optionally use **Add to Home Screen** to
-   install it as a standalone app.
-3. Open **Settings** (gear icon): enter the Langflow HTTPS URL, the flow ID
-   (pre-filled with `75144173-de7e-40dd-8ff9-5188d0e33918`) and your API key.
-   Tap **Test connection** to verify reachability, key and flow.
-4. Back on the main screen: tap the upload area, choose any number of audio
-   files and documents, toggle **Transcribe audio** if needed, and tap
-   **Start workflow**.
-5. Wait for the run (the app shows upload progress and elapsed time and tries to
-   keep the screen awake). Keep the page open — long transcriptions can take
-   many minutes. Cancelling stops waiting for the result; the workflow may still
-   finish on the server.
-6. Review the result, then **Copy**, **Share** or **Download .md**.
+## Using the app on Android
 
-## Langflow API calls used (verified against Langflow 1.14.1)
+1. Install Tailscale, log in, and connect.
+2. Open the Pages URL in Chrome and choose **Add to Home screen** / **Install app**.
+3. Tap the header **gear**. Enter the Langflow HTTPS URL, flow ID, Read File node
+   ID (default `File-L7Q5d`), and API key. Set the transcription defaults and tap
+   **Test connection** if desired.
+4. In **On-device storage**, tap **Allow persistent storage** and confirm that
+   Android reports persistent storage is on. This reduces eviction risk but does
+   not protect data from uninstalling the PWA or clearing site data.
+5. Tap **New project**, enter a name, and create it.
+6. Tap **Choose files** to add any sources the flow supports. Files are saved in
+   IndexedDB immediately. Use a row's trash button to remove a source; removal
+   asks for confirmation.
+7. Tap **Run workflow**. After at least one output exists, the button becomes
+   **Rerun workflow**. Every run reuploads all current sources and saves a new
+   timestamped output; previous outputs are not overwritten.
+8. Tap an output to preview it. Use **Share** for Android's share sheet or
+   **Save Markdown** to download a timestamped copy.
+9. The project-list trash button opens Delete project. Deletion permanently
+   removes the **local** project, source blobs, and outputs. Files already
+   uploaded to Langflow remain on the server; the app does not issue remote
+   deletes.
 
-Against flow `75144173-de7e-40dd-8ff9-5188d0e33918`, whose input is the
-**Read File** node (`File-L7Q5d`) rather than a chat input:
+### Long-running workflow limitation
 
-1. `POST {base}/api/v1/files/upload/{flow_id}` — **one request per file**,
-   multipart form with the field name **`file`** (singular), header `x-api-key`.
-   The 1.14.1 endpoint rejects other field names and accepts a single file per
-   request. Response: `{"flow_id": "...", "file_path": "..."}` — the app collects
-   the `file_path` values.
+Keep the PWA open, preferably in the foreground, until the output is saved. The
+app requests a screen wake lock when available and warns before unloading during
+a run. Android can still terminate a background page. The current Langflow
+client waits for one HTTP response and has no orphaned-run resume/reconciliation
+flow, so a page killed mid-run must be rerun. Save failures are reported rather
+than silently discarded.
+
+## Langflow API calls used
+
+Against the documented flow, whose input is the **Read File** node
+(`File-L7Q5d` by default):
+
+1. `POST {base}/api/v1/files/upload/{flow_id}` — one request per source,
+   multipart field **`file`**, header `x-api-key`. The response's `file_path`
+   values are collected for that run only.
 2. `POST {base}/api/v2/workflows` — JSON body:
+
    ```json
    {
      "flow_id": "<flow id>",
@@ -144,59 +139,56 @@ Against flow `75144173-de7e-40dd-8ff9-5188d0e33918`, whose input is the
      }
    }
    ```
-3. The response is read from `output.text`; if that is null, the app falls back
-   to the `outputs` map. A run with `status: "failed"` (still HTTP 200) shows
-   the `errors` array in the app.
 
-**Verify with one short recording first.** If your Langflow version differs,
-adjust `js/langflow.js` (`uploadFiles`, `runWorkflow`, `FILE_NODE_ID`).
+   The node ID is configurable in Settings if the flow is rebuilt.
+3. The result reader accepts `output.text`, output maps, and common nested
+   array-shaped `outputs` responses. Failed runs and responses without text are
+   shown as errors instead of being saved as Markdown.
 
-**If an upload fails with HTTP 413,** the recording exceeds Langflow's upload
-size limit: raise `LANGFLOW_MAX_FILE_SIZE_UPLOAD` (MB) and restart Langflow.
+If an upload fails with HTTP 413, raise `LANGFLOW_MAX_FILE_SIZE_UPLOAD` (MB) and
+restart Langflow. Verify with one short recording first.
 
-## Security notes
+## Security and privacy notes
 
-- The API key never appears in the repository, in URLs, or in logs; it is stored
-  only in `localStorage` on your device and sent only to your Langflow server.
-- The GitHub Pages site is public, but it contains no secrets and no data. All
-  interview content flows directly between your phone and your server over
-  Tailscale.
-- `localStorage` is origin-scoped: any script running on the Pages origin could
-  read it. This app ships no third-party scripts, no CDNs and no analytics —
-  keep it that way.
-- Use a dedicated Langflow API key for the app so it can be rotated or revoked
-  independently.
-- The service worker caches only the app shell (HTML/CSS/JS/icons) on your
-  device; API requests always go to the network.
+- The API key is stored only in this browser profile's `localStorage` and sent
+  only to the configured Langflow server.
+- Projects, sources, and outputs are origin-scoped IndexedDB data on the device.
+  They are not included in the public repository or Pages artifact.
+- The app ships no third-party scripts, analytics, runtime CDNs, or remote font
+  requests. Figma SVG assets are served locally; fonts use system fallbacks.
+- The service worker caches only the app shell. Cross-origin Langflow API
+  requests always go directly to the network.
+- Local deletion does not delete server-side Langflow uploads.
 
 ## Development
 
-No build step and no dependencies. To run locally:
-
-```bash
-python3 -m http.server 8080   # then open http://localhost:8080
-```
-
-`http://localhost` is allowed as a server URL for local development; anything
-else must be HTTPS.
-
-Run the logic tests (Node 18+):
+No packages or build step are required. Node 18+ runs the logic tests and the
+local static server:
 
 ```bash
 npm test
+npm run serve
 ```
+
+Open `http://127.0.0.1:8080`. For a real IndexedDB integration check, open
+`http://127.0.0.1:8080/tests/storage.browser.html`. The page creates and deletes
+its own test project and reports metadata-only reads, lazy blob loading,
+timestamped output retention, and cascading local deletion. The `tests/` and
+`scripts/` directories are not included in the Pages deployment.
 
 ### Files
 
 | Path | Purpose |
 | --- | --- |
-| `index.html` | All views (upload, settings, run, result) |
-| `css/styles.css` | Mobile-first styling |
-| `js/app.js` | UI controller and run state machine |
-| `js/langflow.js` | Langflow API client (upload, run, response parsing) |
-| `js/storage.js` | Settings persistence in `localStorage` |
-| `js/markdown.js` | Small, HTML-escaping Markdown renderer for results |
-| `sw.js` / `manifest.webmanifest` | PWA offline shell and install metadata |
-| `icons/` | App icons (SVG + PNG, incl. maskable) |
-| `tests/` | Node test runner tests for the pure logic |
-| `.github/workflows/pages.yml` | GitHub Pages deployment |
+| `index.html` | Projects, workspace, preview, forms, delete, and settings views |
+| `css/styles.css` | Mobile-first Figma styling and safe-area layout |
+| `js/app.js` | Hash router, UI controller, and run state machine |
+| `js/storage.js` | Settings plus normalized IndexedDB persistence |
+| `js/model.js` | Filenames, timestamps, file labels, and formatting |
+| `js/langflow.js` | Lazy uploads, workflow requests, and response parsing |
+| `js/markdown.js` | HTML-escaping Markdown renderer |
+| `assets/figma/` | Local SVG assets downloaded from the design |
+| `sw.js` / `manifest.webmanifest` | Offline shell and Android install metadata |
+| `scripts/serve.mjs` | Dependency-free local static server |
+| `tests/` | Node logic tests and the browser IndexedDB test page |
+| `.github/workflows/pages.yml` | Test and GitHub Pages deployment |

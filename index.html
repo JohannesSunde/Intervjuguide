@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Interview Studio</title>
-  <meta name="description" content="Upload interview recordings and documents and get a finished write-up from your Langflow workflow.">
-  <meta name="theme-color" content="#4f46e5">
+  <title>Intervjuguide</title>
+  <meta name="description" content="Keep interview source files on your device, run them through Langflow, and save every Markdown output.">
+  <meta name="theme-color" content="#f8f7f2">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Interviews">
+  <meta name="apple-mobile-web-app-title" content="Intervjuguide">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -16,95 +16,234 @@
 </head>
 <body>
   <header class="app-header">
-    <button id="btn-back" class="icon-button" type="button" aria-label="Back" hidden>&#8592;</button>
-    <h1 class="app-title">Interview Studio</h1>
-    <button id="btn-settings" class="icon-button" type="button" aria-label="Settings">&#9881;</button>
+    <div class="header-inner">
+      <button id="btn-home" class="brand" type="button" aria-label="Go to projects">
+        <img src="assets/figma/fieldwork-mark.svg" width="30" height="30" alt="">
+        <span class="brand-title">Intervjuguide</span>
+      </button>
+      <button id="btn-settings" class="settings-button" type="button" aria-label="Settings">⚙</button>
+    </div>
   </header>
 
   <main class="app-main">
-    <section id="view-upload" class="view">
-      <label id="drop-zone" class="drop-zone" for="file-input">
-        <input id="file-input" type="file" multiple hidden>
-        <span class="drop-zone-title">Add interviews &amp; documents</span>
-        <span class="drop-zone-hint">Tap to choose files &mdash; audio recordings, PDFs, notes, anything the flow supports. Add as many as you like.</span>
-      </label>
-      <ul id="file-list" class="file-list"></ul>
-      <p id="file-summary" class="file-summary" hidden></p>
-
-      <div class="card options-card">
-        <label class="checkbox-row">
-          <input id="opt-transcribe" type="checkbox">
-          <span>Transcribe audio files</span>
-        </label>
-        <label class="field-row">
-          <span class="field-label">Transcription language <span class="field-optional">(optional)</span></span>
-          <input id="opt-language" type="text" placeholder="Auto-detect, or e.g. no / en" autocomplete="off">
-        </label>
+    <section id="view-projects" class="view" hidden>
+      <div class="view-content projects-content">
+        <div class="list-heading">
+          <span>ALL PROJECTS</span>
+          <span id="project-count">00 TOTAL</span>
+        </div>
+        <div class="divider"></div>
+        <div id="project-list" class="project-list"></div>
+        <p id="projects-empty" class="empty-state" hidden>No projects yet. Create one to get started.</p>
+        <button id="btn-new-project" class="button primary new-project-button" type="button">
+          <img src="assets/figma/plus.svg" width="17" height="17" alt="">
+          <span>New project</span>
+        </button>
       </div>
-
-      <p id="upload-hint" class="hint" hidden>Server not configured. <button id="hint-open-settings" class="link-button" type="button">Open settings</button></p>
-      <button id="btn-start" class="button primary block" type="button" disabled>Start workflow</button>
     </section>
 
-    <section id="view-settings" class="view" hidden>
-      <form id="settings-form" class="card" novalidate>
-        <label class="field-row">
-          <span class="field-label">Langflow server URL</span>
-          <input id="set-base-url" type="url" placeholder="https://box.tailnet.ts.net" autocomplete="off" required>
-          <span class="field-help">The HTTPS address of your Langflow server on Tailscale.</span>
-        </label>
-        <label class="field-row">
-          <span class="field-label">Flow ID</span>
-          <input id="set-flow-id" type="text" autocomplete="off" required>
-        </label>
-        <label class="field-row">
-          <span class="field-label">API key</span>
-          <input id="set-api-key" type="password" autocomplete="off" required>
-          <span class="field-help">Stored only in this browser's local storage on this device. Never committed anywhere.</span>
-        </label>
-        <label class="checkbox-row">
-          <input id="set-transcribe" type="checkbox">
-          <span>Transcribe audio by default</span>
-        </label>
-        <label class="field-row">
-          <span class="field-label">Default transcription language <span class="field-optional">(optional)</span></span>
-          <input id="set-language" type="text" autocomplete="off" placeholder="Auto-detect">
-        </label>
-        <div class="button-row">
-          <button id="btn-test" class="button secondary" type="button">Test connection</button>
-          <button id="btn-save" class="button primary" type="submit">Save</button>
+    <section id="view-workspace" class="view" hidden>
+      <div class="view-content workflow-steps">
+        <h1 id="workspace-title" class="sr-only"></h1>
+
+        <section class="workflow-section" aria-labelledby="input-heading">
+          <div class="section-heading">
+            <div class="section-title">
+              <span class="step-number">01</span>
+              <h2 id="input-heading">Input</h2>
+            </div>
+            <span class="section-label">SOURCES</span>
+          </div>
+          <div id="source-list" class="file-list"></div>
+          <p id="sources-empty" class="empty-state compact" hidden>No source files yet.</p>
+          <label id="choose-files" class="button secondary choose-files" for="file-input">
+            <img src="assets/figma/upload.svg" width="17" height="17" alt="">
+            <span>Choose files</span>
+          </label>
+          <input id="file-input" type="file" multiple hidden>
+        </section>
+
+        <div class="divider"></div>
+
+        <section class="workflow-section" aria-labelledby="workflow-heading">
+          <div class="section-heading">
+            <div class="section-title">
+              <span class="step-number">02</span>
+              <h2 id="workflow-heading">Workflow</h2>
+            </div>
+            <span class="section-label">PROCESS</span>
+          </div>
+          <button id="btn-run" class="button primary action-button" type="button">
+            <img src="assets/figma/rerun.svg" width="17" height="17" alt="">
+            <span id="run-label">Run workflow</span>
+          </button>
+          <p id="settings-hint" class="hint" hidden>Server not configured. <button id="hint-open-settings" class="link-button" type="button">Open settings</button></p>
+          <div id="run-progress" class="run-progress" hidden>
+            <p id="run-status" class="run-status">Preparing…</p>
+            <p id="run-detail" class="run-detail"></p>
+            <div id="progress-bar" class="progress-bar" hidden><div id="progress-fill" class="progress-fill"></div></div>
+            <p class="run-timer">Elapsed <span id="run-timer">0:00</span></p>
+            <button id="btn-cancel" class="link-button" type="button">Cancel</button>
+          </div>
+          <p id="run-error" class="form-status error" hidden></p>
+          <details id="run-error-details" class="error-details" hidden>
+            <summary>Technical details</summary>
+            <pre id="run-error-raw"></pre>
+          </details>
+        </section>
+
+        <div class="divider"></div>
+
+        <section class="workflow-section" aria-labelledby="output-heading">
+          <div class="section-heading">
+            <div class="section-title">
+              <span class="step-number">03</span>
+              <h2 id="output-heading">Output</h2>
+            </div>
+            <span class="section-label">MARKDOWN</span>
+          </div>
+          <div id="output-list" class="file-list"></div>
+          <p id="outputs-empty" class="empty-state compact" hidden>No outputs yet. Run the workflow to create one.</p>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-preview" class="view" hidden>
+      <div class="view-content preview-content">
+        <div class="output-identity">
+          <h1 id="preview-title" class="page-title document-page-title"></h1>
+          <p id="preview-generated" class="subtitle"></p>
         </div>
-        <p id="test-status" class="test-status" hidden></p>
+        <article class="markdown-card">
+          <div class="document-toolbar">
+            <div class="preview-indicator">
+              <img src="assets/figma/file-preview.svg" width="16" height="16" alt="">
+              <span>PREVIEW</span>
+            </div>
+            <span>MARKDOWN</span>
+          </div>
+          <div class="divider"></div>
+          <div id="preview-content" class="markdown-body"></div>
+        </article>
+      </div>
+      <div class="bottom-bar">
+        <div class="divider"></div>
+        <div class="action-row">
+          <button id="btn-share" class="button secondary" type="button">Share</button>
+          <button id="btn-save" class="button primary" type="button">
+            <img src="assets/figma/download.svg" width="16" height="16" alt="">
+            <span>Save Markdown</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-new-project" class="view" hidden>
+      <form id="new-project-form" class="form-view">
+        <div class="view-content form-content">
+          <div class="form-introduction">
+            <h1 class="page-title">New project</h1>
+            <p class="subtitle">Name your project. You can upload a source file once it’s created.</p>
+          </div>
+          <label class="field-row">
+            <span class="field-label">Project name</span>
+            <input id="project-name" type="text" placeholder="e.g. Site visit notes" autocomplete="off" maxlength="120" required>
+          </label>
+          <p id="new-project-error" class="form-status error" hidden></p>
+        </div>
+        <div class="bottom-bar">
+          <div class="divider"></div>
+          <div class="action-row">
+            <button id="btn-cancel-new" class="button secondary" type="button">Cancel</button>
+            <button class="button primary" type="submit">
+              <img src="assets/figma/plus-new-project.svg" width="16" height="16" alt="">
+              <span>Create project</span>
+            </button>
+          </div>
+        </div>
       </form>
     </section>
 
-    <section id="view-run" class="view" hidden>
-      <div class="card run-card">
-        <div class="spinner" aria-hidden="true"></div>
-        <p id="run-status" class="run-status">Working&hellip;</p>
-        <p id="run-detail" class="run-detail"></p>
-        <div id="progress-bar" class="progress-bar" hidden><div id="progress-fill" class="progress-fill"></div></div>
-        <p class="run-timer">Elapsed <span id="run-timer">0:00</span></p>
+    <section id="view-delete-project" class="view" hidden>
+      <div class="form-view">
+        <div class="view-content form-content delete-content">
+          <h1 class="page-title">Delete project?</h1>
+          <div class="project-to-delete">
+            <img src="assets/figma/file-delete.svg" width="22" height="22" alt="">
+            <div class="file-details">
+              <h2 id="delete-project-name"></h2>
+              <p id="delete-project-counts"></p>
+            </div>
+          </div>
+          <div class="warning-banner">
+            <img src="assets/figma/alert.svg" width="18" height="18" alt="">
+            <span>This can’t be undone.</span>
+          </div>
+          <p class="subtitle delete-note">Deletes this project’s local sources and outputs. Files already uploaded to Langflow remain on the server.</p>
+        </div>
+        <div class="bottom-bar">
+          <div class="divider"></div>
+          <div class="action-row">
+            <button id="btn-cancel-delete" class="button secondary" type="button">Cancel</button>
+            <button id="btn-confirm-delete" class="button danger" type="button">
+              <img src="assets/figma/trash-delete.svg" width="16" height="16" alt="">
+              <span>Delete project</span>
+            </button>
+          </div>
+        </div>
       </div>
-      <p class="hint">Keep this page open until the result appears &mdash; long transcription runs can take many minutes. Cancelling stops waiting for the result; the workflow may still finish on the server.</p>
-      <button id="btn-cancel" class="button danger block" type="button">Cancel</button>
     </section>
 
-    <section id="view-result" class="view" hidden>
-      <div id="result-banner" class="result-banner">
-        <h2 id="result-title"></h2>
-      </div>
-      <details id="result-raw-wrap" class="result-raw" hidden>
-        <summary>Technical details</summary>
-        <pre id="result-raw"></pre>
-      </details>
-      <article id="result-content" class="markdown-body card"></article>
-      <div class="button-row result-actions">
-        <button id="btn-copy" class="button secondary" type="button">Copy</button>
-        <button id="btn-share" class="button secondary" type="button" hidden>Share</button>
-        <button id="btn-download" class="button secondary" type="button">Download .md</button>
-      </div>
-      <button id="btn-new-run" class="button primary block" type="button">New run</button>
+    <section id="view-settings" class="view" hidden>
+      <form id="settings-form" class="form-view" novalidate>
+        <div class="view-content form-content">
+          <div class="form-introduction">
+            <h1 class="page-title">Settings</h1>
+            <p class="subtitle">Connect this device to your Langflow workflow.</p>
+          </div>
+          <label class="field-row">
+            <span class="field-label">Langflow server URL</span>
+            <input id="set-base-url" type="url" placeholder="https://box.tailnet.ts.net" autocomplete="off" required>
+            <span class="field-help">The HTTPS address of your Langflow server on Tailscale.</span>
+          </label>
+          <label class="field-row">
+            <span class="field-label">Flow ID</span>
+            <input id="set-flow-id" type="text" autocomplete="off" required>
+          </label>
+          <label class="field-row">
+            <span class="field-label">Read File node ID</span>
+            <input id="set-file-node-id" type="text" autocomplete="off" required>
+            <span class="field-help">The Langflow node that receives the uploaded file paths. The default matches the documented Intervjuguide flow.</span>
+          </label>
+          <label class="field-row">
+            <span class="field-label">API key</span>
+            <input id="set-api-key" type="password" autocomplete="off" required>
+            <span class="field-help">Stored only in this browser on this device. Never committed to the repository.</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="set-transcribe" type="checkbox">
+            <span>Transcribe audio by default</span>
+          </label>
+          <label class="field-row">
+            <span class="field-label">Default transcription language <span class="field-optional">(optional)</span></span>
+            <input id="set-language" type="text" autocomplete="off" placeholder="Auto-detect, or e.g. no / en">
+          </label>
+          <button id="btn-test" class="button secondary block" type="button">Test connection</button>
+          <p id="test-status" class="form-status" hidden></p>
+          <div class="storage-card">
+            <h2>On-device storage</h2>
+            <p id="storage-status-text">Checking storage…</p>
+            <button id="btn-persist" class="button secondary block" type="button">Allow persistent storage</button>
+          </div>
+        </div>
+        <div class="bottom-bar">
+          <div class="divider"></div>
+          <div class="action-row">
+            <button id="btn-cancel-settings" class="button secondary" type="button">Cancel</button>
+            <button class="button primary" type="submit">Save settings</button>
+          </div>
+        </div>
+      </form>
     </section>
   </main>
 

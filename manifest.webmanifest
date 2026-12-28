@@ -1,13 +1,13 @@
 {
-  "name": "Interview Studio",
-  "short_name": "Interviews",
-  "description": "Upload interview recordings and documents and get a finished write-up from your Langflow workflow.",
+  "name": "Intervjuguide",
+  "short_name": "Intervjuguide",
+  "description": "Keep interview sources on your device, run them through Langflow, and save every Markdown output.",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./#/projects",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f7fb",
-  "theme_color": "#4f46e5",
+  "background_color": "#f8f7f2",
+  "theme_color": "#f8f7f2",
   "icons": [
     {
       "src": "icons/icon-192.png",

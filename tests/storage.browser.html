@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intervjuguide storage tests</title>
+</head>
+<body>
+  <h1>IndexedDB browser tests</h1>
+  <p><a href="../#/projects">Back to Intervjuguide</a></p>
+  <pre id="results">Running…</pre>
+  <script type="module">
+    import {
+      addSourceFiles,
+      createProject,
+      deleteProject,
+      getOutput,
+      getProject,
+      getSourceBlob,
+      listOutputs,
+      listProjects,
+      listSources,
+      removeSource,
+      saveOutput,
+    } from '../js/storage.js';
+
+    const results = document.getElementById('results');
+    const lines = [];
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+      lines.push(`PASS: ${message}`);
+      results.textContent = lines.join('\n');
+    };
+
+    async function run() {
+      const project = await createProject('Storage test');
+      let deleted = false;
+      try {
+        const file = new File(['hello'], 'notes.txt', { type: 'text/plain', lastModified: 1234 });
+        const added = await addSourceFiles(project.id, [file]);
+        assert(added.length === 1, 'source metadata is added');
+        assert(!('blob' in added[0]), 'source metadata does not include the blob');
+
+        const sources = await listSources(project.id);
+        assert(sources.length === 1 && !('blob' in sources[0]), 'source list is metadata-only');
+        const blob = await getSourceBlob(sources[0].id);
+        assert(blob && await blob.text() === 'hello', 'source blob loads lazily with intact content');
+
+        const first = await saveOutput(project.id, '# First', '2026-12-28T14:18:00.000Z');
+        const second = await saveOutput(project.id, '# Second', '2026-12-28T14:32:00.000Z');
+        assert(first.name === 'storage-test.md', 'first output uses the base filename');
+        assert(second.name === 'storage-test-v1.md', 'second output is retained with a versioned filename');
+
+        const outputs = await listOutputs(project.id);
+        assert(outputs.length === 2 && outputs.every((output) => !('text' in output)), 'output list is metadata-only and retains both runs');
+        assert(outputs[0].id === second.id, 'outputs are sorted newest first');
+        const full = await getOutput(second.id);
+        assert(full.text === '# Second', 'Markdown text loads only for the selected output');
+
+        const listed = (await listProjects()).find((item) => item.id === project.id);
+        assert(listed.sourceCount === 1 && listed.outputCount === 2, 'project counts are denormalized');
+        assert(listed.lastRunAt === second.createdAt, 'project last-run timestamp is retained');
+
+        assert(await removeSource(sources[0].id), 'source removal succeeds');
+        assert(await getSourceBlob(sources[0].id) === null, 'source removal deletes the blob');
+        await addSourceFiles(project.id, [file]);
+        await deleteProject(project.id);
+        deleted = true;
+        assert(await getProject(project.id) === null, 'project deletion removes the project');
+        assert((await listSources(project.id)).length === 0, 'project deletion removes source metadata');
+        assert((await listOutputs(project.id)).length === 0, 'project deletion removes output metadata');
+        assert(await getOutput(second.id) === null, 'project deletion removes output text');
+        lines.push('ALL STORAGE TESTS PASSED');
+        document.body.dataset.status = 'passed';
+      } finally {
+        if (!deleted) await deleteProject(project.id).catch(() => {});
+      }
+    }
+
+    run().catch((error) => {
+      lines.push(`FAIL: ${error.stack ?? error}`);
+      results.textContent = lines.join('\n');
+      document.body.dataset.status = 'failed';
+    });
+  </script>
+</body>
+</html>

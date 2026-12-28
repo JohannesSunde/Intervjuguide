@@ -53,7 +53,7 @@ function describeHttpError(status, details) {
   if (status === 413) {
     return 'The server rejected a file because it is too large (HTTP 413). Increase Langflow\'s max_file_size_upload setting (environment variable LANGFLOW_MAX_FILE_SIZE_UPLOAD, in MB) and restart Langflow.';
   }
-  const detailText = typeof details === 'string' ? details : JSON.stringify(details);
+  const detailText = typeof details === 'string' ? details : (details ? JSON.stringify(details) : '');
   return `The server returned HTTP ${status}.${detailText ? `\n${detailText}` : ''}`;
 }
 
@@ -91,12 +91,22 @@ export async function fetchFlow(baseUrl, apiKey, flowId) {
   return details;
 }
 
-export async function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal } = {}) {
+export async function uploadFiles(baseUrl, apiKey, flowId, files, { onProgress, signal, loadFile = null } = {}) {
   const base = normalizeBaseUrl(baseUrl);
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const paths = [];
   let uploadedBytes = 0;
-  for (const file of files) {
+  for (const item of files) {
+    if (signal?.aborted) {
+      throw new DOMException('The run was cancelled.', 'AbortError');
+    }
+    const file = loadFile ? await loadFile(item) : item;
+    if (signal?.aborted) {
+      throw new DOMException('The run was cancelled.', 'AbortError');
+    }
+    if (!file) {
+      throw new LangflowError(`A saved source file could not be loaded${item?.name ? `: ${item.name}` : '.'}`);
+    }
     const path = await uploadOneFile(base, apiKey, flowId, file, {
       signal,
       onProgress: (fraction) => {
@@ -152,6 +162,7 @@ function uploadOneFile(base, apiKey, flowId, file, { onProgress, signal } = {}) 
 
     if (signal) {
       if (signal.aborted) {
+        reject(new DOMException('The run was cancelled.', 'AbortError'));
         xhr.abort();
         return;
       }
@@ -164,7 +175,7 @@ function uploadOneFile(base, apiKey, flowId, file, { onProgress, signal } = {}) 
   });
 }
 
-export async function runWorkflow(baseUrl, apiKey, { flowId, filePaths, transcribeAudio, language }, { signal } = {}) {
+export async function runWorkflow(baseUrl, apiKey, { flowId, fileNodeId = FILE_NODE_ID, filePaths, transcribeAudio, language }, { signal } = {}) {
   const base = normalizeBaseUrl(baseUrl);
   const fileTweaks = {
     path: filePaths,
@@ -184,7 +195,7 @@ export async function runWorkflow(baseUrl, apiKey, { flowId, filePaths, transcri
       body: JSON.stringify({
         flow_id: flowId,
         input_value: '',
-        tweaks: { [FILE_NODE_ID]: fileTweaks },
+        tweaks: { [fileNodeId]: fileTweaks },
       }),
       signal,
     });
@@ -224,12 +235,34 @@ export function extractResult(body) {
     return { ok: true, text, raw: body };
   }
   const parts = [];
-  for (const value of Object.values(body.outputs ?? {})) {
-    const content = value?.content ?? value?.message?.text ?? value?.text;
-    if (typeof content === 'string' && content.trim().length > 0) {
-      parts.push(content);
+  const seen = new Set();
+  const addText = (value) => {
+    if (typeof value === 'string' && value.trim().length > 0 && !seen.has(value)) {
+      seen.add(value);
+      parts.push(value);
     }
-  }
+  };
+  const visit = (value, depth = 0) => {
+    if (!value || typeof value !== 'object' || depth > 8) {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        visit(item, depth + 1);
+      }
+      return;
+    }
+    addText(value.content);
+    addText(value.text);
+    visit(value.message, depth + 1);
+    if (value.results && typeof value.results === 'object') {
+      visit(Object.values(value.results), depth + 1);
+    }
+    if (value.outputs && typeof value.outputs === 'object') {
+      visit(Object.values(value.outputs), depth + 1);
+    }
+  };
+  visit(Object.values(body.outputs ?? {}));
   if (parts.length > 0) {
     return { ok: true, text: parts.join('\n\n'), raw: body };
   }
